@@ -38,6 +38,11 @@ ANSWERABLE_TASK = (
     'Return JSON: {"question": str, "answer": "<short answer, at most 8 words>", '
     '"evidence": "<one full sentence copied character for character from the TARGET paragraph that supports the answer>"}'
 )
+ANSWERABILITY_CHECK = (
+    "You check reading-comprehension items. Read the document and the question. Decide strictly whether the "
+    "document states or directly implies the answer.\n"
+    'Return JSON: {"answerable": true|false, "answer": "<the answer if answerable, else empty>"}'
+)
 TWO_HOP_TASK = (
     "You write hard reading-comprehension test items. Below is a document and two TARGET paragraphs from it.\n"
     "Write one question whose answer needs one fact from TARGET A and one fact from TARGET B together "
@@ -107,6 +112,10 @@ def make_item(job: dict, key: str, model: str) -> dict | None:
     if job["unanswerable"]:
         out = ask_mistral(key, model, UNANSWERABLE_TASK, f"Document:\n{document}", job["seed"])
         if not out or not isinstance(out.get("question"), str):
+            return None
+        check = ask_mistral(key, model, ANSWERABILITY_CHECK,
+                            f"Document:\n{document}\n\nQuestion: {out['question']}", job["seed"] + 1)
+        if not check or check.get("answerable") is not False:  # keep only items the checker agrees are unanswerable
             return None
         return {"id": job["id"], "title": job["title"], "kind": "unanswerable", "document": document,
                 "question": out["question"].strip(), "answers": [], "evidence": ""}
