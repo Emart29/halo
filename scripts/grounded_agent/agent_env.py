@@ -77,12 +77,12 @@ def first_prompt(question: str) -> list[dict]:
 
 
 def parse_action(reply: str) -> dict | None:
-    """The reply's JSON action, or None if it is not exactly one well-formed action."""
-    match = re.search(r"\{.*\}", reply, re.S)
-    if not match:
+    """The first JSON object of the reply as an action, or None if it is not a well-formed action."""
+    start = reply.find("{")
+    if start < 0:
         return None
-    try:
-        action = json.loads(match.group(0))
+    try:  # the first JSON object; anything after it is ignored
+        action, _ = json.JSONDecoder().raw_decode(reply[start:])
     except json.JSONDecodeError:
         return None
     kind = action.get("action") if isinstance(action, dict) else None

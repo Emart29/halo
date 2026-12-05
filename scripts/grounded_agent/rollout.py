@@ -26,14 +26,14 @@ from concurrent.futures import ThreadPoolExecutor
 import requests
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from agent_env import Episode  # noqa: E402
+from agent_env import Episode, parse_action  # noqa: E402
 
 MAX_TOKENS = 400
 
 
 class Chat:
-    def __init__(self, url: str, model: str, key: str | None):
-        self.url, self.model = url, model
+    def __init__(self, url: str, model: str, key: str | None, min_p: float):
+        self.url, self.model, self.min_p = url, model, min_p
         self.headers = {"Authorization": f"Bearer {key}"} if key else {}
 
     def __call__(self, messages: list[dict], n: int = 1, temperature: float = 0.0, seed: int = 0) -> list[str]:
@@ -41,6 +41,8 @@ class Chat:
                 "max_tokens": MAX_TOKENS, "random_seed" if "mistral.ai" in self.url else "seed": seed}
         if temperature > 0:
             body["top_p"] = 0.95
+            if "mistral.ai" not in self.url:  # vLLM: drop the near-zero tail that turns long sampled turns into noise
+                body["min_p"] = self.min_p
         for attempt in range(7):
             try:
                 r = requests.post(self.url, headers=self.headers, json=body, timeout=300)
@@ -119,14 +121,15 @@ def main() -> None:
     ap.add_argument("--out", required=True)
     ap.add_argument("--limit", type=int)
     ap.add_argument("--k", type=int, default=6)
-    ap.add_argument("--temperature", type=float, default=0.8)
+    ap.add_argument("--temperature", type=float, default=0.7)
+    ap.add_argument("--min_p", type=float, default=0.05)
     ap.add_argument("--url", default="https://api.mistral.ai/v1/chat/completions")
     ap.add_argument("--model", default="ministral-8b-2512")
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
     key = os.environ.get("MISTRAL_API_KEY") if "mistral.ai" in args.url else os.environ.get("CHAT_API_KEY")
-    chat = Chat(args.url, args.model, key)
+    chat = Chat(args.url, args.model, key, args.min_p)
     tasks = [json.loads(line) for line in open(args.tasks)]
     if args.limit:
         tasks = random.Random(args.seed).sample(tasks, min(args.limit, len(tasks)))
@@ -143,13 +146,16 @@ def main() -> None:
                 f.write(json.dumps(e, ensure_ascii=False) + "\n")
             print(json.dumps({"model": args.model, **summarize(episodes)}, indent=1))
         else:
-            n_rows = n_live = 0
+            n_rows = n_live = n_replies = n_parsed = 0
             for rows in pool.map(lambda t: branch_rows(t, chat, args.k, args.temperature, args.seed), tasks):
                 for row in rows:
                     f.write(json.dumps(row, ensure_ascii=False) + "\n")
                     n_rows += 1
                     n_live += len(set(row["rewards"])) > 1
-            print(f"{len(tasks)} tasks -> {n_rows} step groups, {n_live} with reward spread -> {args.out}")
+                    n_replies += len(row["completions"])
+                    n_parsed += sum(parse_action(c[0]["content"]) is not None for c in row["completions"])
+            print(f"{len(tasks)} tasks -> {n_rows} step groups, {n_live} with reward spread, "
+                  f"{n_parsed / max(n_replies, 1):.1%} of sampled replies parse -> {args.out}")
 
 
 if __name__ == "__main__":
