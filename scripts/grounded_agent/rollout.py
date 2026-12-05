@@ -1,8 +1,9 @@
 """Run the research agent against an OpenAI-compatible chat endpoint.
 
   eval      one greedy episode per task; writes every episode and prints the summary metrics.
-  branches  offline GRPO rows from step-level groups: one sampled episode per task, and at each of its decision
-            points k sampled replies from the same history, each finished by a sampled rollout and scored with the
+  branches  offline GRPO rows from step-level groups: one episode per task, and at each of its decision points k
+            sampled replies from the same history, each finished by a rollout at --rollout_temperature (greedy by
+            default, so a later sampling slip does not blur the score of the reply being compared) and scored with the
             episode reward. A row's prompt is the shared history (tool results included), its completions are the
             k single replies, so Halo's offline GRPO trains only on the agent's own tokens.
 
@@ -70,12 +71,13 @@ def play(episode: Episode, chat: Chat, temperature: float, seed: int) -> Episode
     return episode
 
 
-def branch_rows(task: dict, chat: Chat, k: int, temperature: float, seed: int) -> list[dict]:
+def branch_rows(task: dict, chat: Chat, k: int, temperature: float, rollout_temperature: float,
+                seed: int) -> list[dict]:
     trunk = Episode(task)
     histories = []
     while not trunk.done:
         histories.append(copy.deepcopy(trunk))
-        trunk.step(chat(trunk.messages, temperature=temperature, seed=seed + len(trunk.actions))[0])
+        trunk.step(chat(trunk.messages, temperature=rollout_temperature, seed=seed + len(trunk.actions))[0])
     rows = []
     for depth, start in enumerate(histories):
         replies = chat(start.messages, n=k, temperature=temperature, seed=seed + 1000 * (depth + 1))
@@ -83,7 +85,7 @@ def branch_rows(task: dict, chat: Chat, k: int, temperature: float, seed: int) -
         for j, reply in enumerate(replies):
             branch = copy.deepcopy(start)
             branch.step(reply)
-            play(branch, chat, temperature, seed + 1000 * (depth + 1) + 100 * (j + 1))
+            play(branch, chat, rollout_temperature, seed + 1000 * (depth + 1) + 100 * (j + 1))
             rewards.append(branch.reward)
             parts.append(branch.parts)
         rows.append({"id": f"{task['id']}-d{depth}", "task_id": task["id"], "kind": task["kind"], "depth": depth,
@@ -123,6 +125,7 @@ def main() -> None:
     ap.add_argument("--k", type=int, default=6)
     ap.add_argument("--temperature", type=float, default=0.7)
     ap.add_argument("--min_p", type=float, default=0.05)
+    ap.add_argument("--rollout_temperature", type=float, default=0.0)
     ap.add_argument("--url", default="https://api.mistral.ai/v1/chat/completions")
     ap.add_argument("--model", default="ministral-8b-2512")
     ap.add_argument("--workers", type=int, default=6)
@@ -147,7 +150,7 @@ def main() -> None:
             print(json.dumps({"model": args.model, **summarize(episodes)}, indent=1))
         else:
             n_rows = n_live = n_replies = n_parsed = 0
-            for rows in pool.map(lambda t: branch_rows(t, chat, args.k, args.temperature, args.seed), tasks):
+            for rows in pool.map(lambda t: branch_rows(t, chat, args.k, args.temperature, args.rollout_temperature, args.seed), tasks):
                 for row in rows:
                     f.write(json.dumps(row, ensure_ascii=False) + "\n")
                     n_rows += 1
