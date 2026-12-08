@@ -15,13 +15,34 @@ for t in terms:
     yaml.safe_dump(cfg, open(f"/tmp/wc/score_{t['name']}.yaml", 'w'), sort_keys=False)
     print('wrote', t['name'], t.get('policies'))
 PY
-for Y in score_*.yaml; do
-  P=${Y#score_}; P=${P%.yaml}
-  for R in rows_*.jsonl; do
-    N=${R#rows_}; N=${N%.jsonl}
-    halo run score-offline-grpo $Y --input $R --output $W/out/scored_${P}__${N}.jsonl 2>&1 | tail -3
-  done
-done
+python3 - <<'PY'
+# White Circle allows few requests a minute, so score in small chunks with pauses, then retry what was dropped.
+import glob, json, subprocess, time
+CHUNK, PAUSE, PASSES = 15, 30, 4
+for y in sorted(glob.glob('/tmp/wc/score_*.yaml')):
+    policy = y.split('score_')[1][:-5]
+    for rows_path in sorted(glob.glob('/tmp/wc/rows_*.jsonl')):
+        name = rows_path.split('rows_')[1][:-6]
+        rows = {r['id']: r for r in map(json.loads, open(rows_path))}
+        scored = {}
+        for p in range(PASSES):
+            todo = [r for i, r in rows.items() if i not in scored]
+            if not todo:
+                break
+            for k in range(0, len(todo), CHUNK):
+                with open('/tmp/wc/chunk_in.jsonl', 'w') as f:
+                    for r in todo[k:k + CHUNK]:
+                        f.write(json.dumps(r) + '\n')
+                subprocess.run(['halo', 'run', 'score-offline-grpo', y, '--input', '/tmp/wc/chunk_in.jsonl',
+                                '--output', '/tmp/wc/chunk_out.jsonl'], capture_output=True)
+                for r in map(json.loads, open('/tmp/wc/chunk_out.jsonl')):
+                    scored[r['id']] = r
+                time.sleep(PAUSE)
+            print(policy, name, 'pass', p, 'scored', len(scored), 'of', len(rows), flush=True)
+        with open(f'/tmp/wc/out/scored_{policy}__{name}.jsonl', 'w') as f:
+            for r in scored.values():
+                f.write(json.dumps(r) + '\n')
+PY
 python3 - <<'PY'
 import json, glob, collections
 out = {}
