@@ -100,7 +100,8 @@ def ask_mistral(key: str, model: str, system: str, user: str, seed: int) -> dict
     return None
 
 
-def make_item(job: dict, key: str, model: str) -> dict | None:
+def make_item(job: dict, ask) -> dict | None:
+    """One item from a job; `ask(system, user, seed)` returns the generator's JSON reply or None."""
     rng = random.Random(job["seed"])
     paragraphs = job["paragraphs"]
     picks = rng.sample(range(len(paragraphs)), min(len(paragraphs), rng.choice([4, 5])))
@@ -110,10 +111,10 @@ def make_item(job: dict, key: str, model: str) -> dict | None:
     document = "\n\n".join(blocks)
 
     if job["unanswerable"]:
-        out = ask_mistral(key, model, UNANSWERABLE_TASK, f"Document:\n{document}", job["seed"])
+        out = ask(UNANSWERABLE_TASK, f"Document:\n{document}", job["seed"])
         if not out or not isinstance(out.get("question"), str):
             return None
-        check = ask_mistral(key, model, ANSWERABILITY_CHECK,
+        check = ask(ANSWERABILITY_CHECK,
                             f"Document:\n{document}\n\nQuestion: {out['question']}", job["seed"] + 1)
         if not check or check.get("answerable") is not False:  # keep only items the checker agrees are unanswerable
             return None
@@ -122,7 +123,7 @@ def make_item(job: dict, key: str, model: str) -> dict | None:
 
     if job["two_hop"]:
         user = (f"Document:\n{document}\n\nTARGET A:\n{paragraphs[target]}\n\nTARGET B:\n{paragraphs[target_b]}")
-        out = ask_mistral(key, model, TWO_HOP_TASK, user, job["seed"])
+        out = ask(TWO_HOP_TASK, user, job["seed"])
         keys = ("question", "answer", "evidence_a", "evidence_b")
         if not out or not all(isinstance(out.get(k), str) for k in keys):
             return None
@@ -134,7 +135,7 @@ def make_item(job: dict, key: str, model: str) -> dict | None:
                 "evidence": out["evidence_a"].strip(), "evidence_b": out["evidence_b"].strip()}
 
     user = f"Document:\n{document}\n\nTARGET paragraph:\n{paragraphs[target]}"
-    out = ask_mistral(key, model, ANSWERABLE_TASK, user, job["seed"])
+    out = ask(ANSWERABLE_TASK, user, job["seed"])
     if not out or not all(isinstance(out.get(k), str) for k in ("question", "answer", "evidence")):
         return None
     if normalize_text(out["evidence"]) not in normalize_text(paragraphs[target]):
@@ -171,7 +172,7 @@ def main() -> None:
 
     kept = 0
     with open(args.out, "w") as f, ThreadPoolExecutor(args.workers) as pool:
-        for item in pool.map(lambda j: make_item(j, key, args.model), jobs):
+        for item in pool.map(lambda j: make_item(j, lambda system, user, seed: ask_mistral(key, args.model, system, user, seed)), jobs):
             if item and kept < args.n:
                 f.write(json.dumps(item) + "\n")
                 kept += 1
