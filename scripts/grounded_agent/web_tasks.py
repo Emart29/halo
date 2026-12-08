@@ -5,6 +5,8 @@ and checked by a model from another family through OpenRouter, with the same ite
 must be verbatim in its paragraph; unanswerable questions are checked twice). Libraries are built as in make_tasks.py.
 
   python web_tasks.py --pages web_pages.jsonl --out tasks_web.jsonl            # FIRECRAWL_API_KEY, OPENROUTER_API_KEY
+  python web_tasks.py --pages web_pages2.jsonl --out tasks_web2.jsonl --queries web_queries2.txt \
+      --exclude_pages web_pages.jsonl --id_prefix web2 --seed 1                 # a second batch of fresh pages
 """
 
 import argparse
@@ -49,9 +51,9 @@ def clean_paragraphs(markdown: str) -> list[str]:
     return list(dict.fromkeys(out))
 
 
-def fetch_pages(key: str, per_query: int) -> list[dict]:
-    pages, seen = [], set()
-    for query in QUERIES:
+def fetch_pages(key: str, queries: list[str], per_query: int, seen: set[str]) -> list[dict]:
+    pages = []
+    for query in queries:
         body = {"query": query, "limit": per_query, "scrapeOptions": {"formats": ["markdown"], "onlyMainContent": True}}
         r = requests.post(FIRECRAWL, headers={"Authorization": f"Bearer {key}"}, json=body, timeout=180)
         r.raise_for_status()
@@ -59,9 +61,9 @@ def fetch_pages(key: str, per_query: int) -> list[dict]:
             meta = hit.get("metadata") or {}
             paragraphs = clean_paragraphs(hit.get("markdown") or "")
             title = (meta.get("title") or hit.get("title") or hit["url"]).strip()
-            if len(paragraphs) < 6 or hit["url"] in seen or title in {p["title"] for p in pages}:
+            if len(paragraphs) < 6 or hit["url"] in seen or title in seen:
                 continue
-            seen.add(hit["url"])
+            seen |= {hit["url"], title}
             pages.append({"url": hit["url"], "title": title, "published": meta.get("publishedTime"), "query": query,
                           "paragraphs": paragraphs})
     return pages
@@ -92,11 +94,17 @@ def main() -> None:
     ap.add_argument("--items_per_page", type=int, default=2)
     ap.add_argument("--model", default="google/gemini-3.8-flash")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--queries", help="search queries, one per line (default: the built-in list)")
+    ap.add_argument("--exclude_pages", help="pages file of an earlier set; its URLs and titles are not scraped again")
+    ap.add_argument("--id_prefix", default="web")
     args = ap.parse_args()
     or_key = os.environ["OPENROUTER_API_KEY"]
     if not os.path.exists(args.pages):
+        queries = [q.strip() for q in open(args.queries) if q.strip()] if args.queries else QUERIES
+        earlier = [json.loads(line) for line in open(args.exclude_pages)] if args.exclude_pages else []
+        seen = {p["url"] for p in earlier} | {p["title"] for p in earlier}
         with open(args.pages, "w") as f:
-            for page in fetch_pages(os.environ["FIRECRAWL_API_KEY"], args.per_query):
+            for page in fetch_pages(os.environ["FIRECRAWL_API_KEY"], queries, args.per_query, seen):
                 f.write(json.dumps(page, ensure_ascii=False) + "\n")
     pages = [json.loads(line) for line in open(args.pages)]
     articles = {p["title"]: p["paragraphs"] for p in pages}
@@ -107,7 +115,7 @@ def main() -> None:
         for k in range(args.items_per_page):
             others = rng.sample([t for t in titles if t != p["title"]], 2)
             kind = rng.random()
-            jobs.append({"id": f"web-{len(jobs)}", "title": p["title"], "paragraphs": p["paragraphs"],
+            jobs.append({"id": f"{args.id_prefix}-{len(jobs)}", "title": p["title"], "paragraphs": p["paragraphs"],
                          "distractors": [rng.choice(articles[t]) for t in others],
                          "unanswerable": kind < UNANSWERABLE_SHARE,
                          "two_hop": UNANSWERABLE_SHARE <= kind < UNANSWERABLE_SHARE + TWO_HOP_SHARE,

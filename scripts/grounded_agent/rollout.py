@@ -33,8 +33,10 @@ MAX_TOKENS = 400
 
 
 class Chat:
-    def __init__(self, url: str, model: str, key: str | None, min_p: float, no_think: bool = False):
+    def __init__(self, url: str, model: str, key: str | None, min_p: float, no_think: bool = False,
+                 extra_body: dict | None = None):
         self.url, self.model, self.min_p, self.no_think = url, model, min_p, no_think
+        self.extra_body = extra_body or {}
         self.headers = {"Authorization": f"Bearer {key}"} if key else {}
 
     def __call__(self, messages: list[dict], n: int = 1, temperature: float = 0.0, seed: int = 0) -> list[str]:
@@ -42,6 +44,7 @@ class Chat:
                 "max_tokens": MAX_TOKENS, "random_seed" if "mistral.ai" in self.url else "seed": seed}
         if self.no_think:  # Qwen3-style templates: answer directly, without a reasoning block
             body["chat_template_kwargs"] = {"enable_thinking": False}
+        body.update(self.extra_body)
         if temperature > 0:
             body["top_p"] = 0.95
             if "mistral.ai" not in self.url:  # vLLM: drop the near-zero tail that turns long sampled turns into noise
@@ -133,24 +136,35 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--no_think", action="store_true", help="turn off the chat template's thinking mode (Qwen3)")
+    ap.add_argument("--skip_errors", action="store_true",
+                    help="eval mode: leave out tasks whose API calls keep failing, and count them in the summary")
+    ap.add_argument("--extra_body", type=json.loads, default=None,
+                    help='JSON merged into every request, e.g. \'{"reasoning": {"enabled": false}}\' for OpenRouter')
     args = ap.parse_args()
     key = os.environ.get("MISTRAL_API_KEY") if "mistral.ai" in args.url else os.environ.get("CHAT_API_KEY")
-    chat = Chat(args.url, args.model, key, args.min_p, args.no_think)
+    chat = Chat(args.url, args.model, key, args.min_p, args.no_think, args.extra_body)
     tasks = [json.loads(line) for line in open(args.tasks)]
     if args.limit:
         tasks = random.Random(args.seed).sample(tasks, min(args.limit, len(tasks)))
 
     with open(args.out, "w") as f, ThreadPoolExecutor(args.workers) as pool:
         if args.mode == "eval":
-            def run(task: dict) -> dict:
-                e = play(Episode(task), chat, 0.0, args.seed)
+            def run(task: dict) -> dict | None:
+                try:
+                    e = play(Episode(task), chat, 0.0, args.seed)
+                except (RuntimeError, requests.HTTPError):
+                    if not args.skip_errors:
+                        raise
+                    return None
                 return {"id": task["id"], "kind": task["kind"], "reward": e.reward, "parts": e.parts,
                         "messages": e.messages}
 
-            episodes = list(pool.map(run, tasks))
+            results = list(pool.map(run, tasks))
+            episodes = [e for e in results if e is not None]
             for e in episodes:
                 f.write(json.dumps(e, ensure_ascii=False) + "\n")
-            print(json.dumps({"model": args.model, **summarize(episodes)}, indent=1))
+            print(json.dumps({"model": args.model, "skipped_api_errors": len(results) - len(episodes),
+                              **summarize(episodes)}, indent=1))
         else:
             n_rows = n_live = n_replies = n_parsed = 0
             for rows in pool.map(lambda t: branch_rows(t, chat, args.k, args.temperature, args.rollout_temperature, args.seed), tasks):
