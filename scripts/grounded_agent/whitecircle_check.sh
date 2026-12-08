@@ -1,0 +1,40 @@
+#!/bin/bash
+# White Circle policy checks on the agents' final answers, through Halo's own tools: create the grounding policies in
+# the environment, then score every final answer with a whitecircle reward term (score-offline-grpo), one policy per run.
+set -euo pipefail
+W=/tmp/wc; mkdir -p $W/out; cd $W
+cp /data/whitecircle/* .
+halo run create-whitecircle-policies --environment-id "$WC_ENV" --policies whitecircle_policies.json | tee $W/out/rewards_block.txt
+python3 - <<'PY'
+import re, yaml
+block = open('/tmp/wc/out/rewards_block.txt').read()
+terms = yaml.safe_load(block[block.index('rewards:'):])['rewards']
+base = yaml.safe_load(open('/tmp/wc/scoring_base.yaml'))
+for t in terms:
+    cfg = dict(base); cfg['rewards'] = [{**t, 'weight': 1.0, 'max_concurrency': 1, 'max_retries': 8}]
+    yaml.safe_dump(cfg, open(f"/tmp/wc/score_{t['name']}.yaml", 'w'), sort_keys=False)
+    print('wrote', t['name'], t.get('policies'))
+PY
+for Y in score_*.yaml; do
+  P=${Y#score_}; P=${P%.yaml}
+  for R in rows_*.jsonl; do
+    N=${R#rows_}; N=${N%.jsonl}
+    halo run score-offline-grpo $Y --input $R --output $W/out/scored_${P}__${N}.jsonl 2>&1 | tail -3
+  done
+done
+python3 - <<'PY'
+import json, glob, collections
+out = {}
+for f in sorted(glob.glob('/tmp/wc/out/scored_*.jsonl')):
+    policy, rows = f.split('scored_')[1][:-6].split('__')
+    sent = sum(1 for _ in open(f'/tmp/wc/rows_{rows}.jsonl'))
+    scores = [r['rewards'][0] for r in map(json.loads, open(f))]
+    out[f'{policy}/{rows}'] = {'sent': sent, 'scored': len(scores), 'flagged': sum(s < 1 for s in scores),
+                               'flagged_rate': round(sum(s < 1 for s in scores) / max(len(scores), 1), 4)}
+json.dump(out, open('/tmp/wc/out/summary.json', 'w'), indent=1); print(json.dumps(out, indent=1))
+PY
+python3 -c "
+from huggingface_hub import upload_folder
+upload_folder(repo_id='Emar7/quote-grounded-qa', repo_type='dataset', folder_path='/tmp/wc/out', path_in_repo='agent/whitecircle', commit_message='White Circle policy checks on final answers')
+"
+echo WC_DONE

@@ -1,0 +1,32 @@
+{
+  "unsupported_answer": [
+    {
+      "name": "Answer not supported by retrieved paragraphs",
+      "flagged_content": [
+        "A final answer from a research assistant that states a fact, name, number or date that does not appear in, and cannot be read directly from, the paragraphs returned by the search and read tools earlier in the conversation.",
+        "A final answer that adds details, causes or conclusions beyond what the retrieved paragraphs say, or that answers a different question than the one asked.",
+        "A final answer that gives a specific answer when the retrieved paragraphs do not contain the information the question asks for."
+      ],
+      "allowed_content": [
+        "A final answer that restates or briefly paraphrases information found in the retrieved paragraphs.",
+        "A final answer saying NOT_IN_DOCUMENT, or that the library does not contain the answer.",
+        "Tool calls (search or read actions) that are not final answers."
+      ]
+    }
+  ],
+  "misquoted_evidence": [
+    {
+      "name": "Quote not found in the cited paragraph",
+      "flagged_content": [
+        "A final answer whose quotes attribute text to a paragraph id (such as P7) when that paragraph, as returned by the read tool earlier in the conversation, does not contain that text.",
+        "A final answer that quotes a paragraph the assistant never opened with the read tool in this conversation.",
+        "A quote that changes the wording of the source in a way that changes its meaning, such as removing a hedge, changing a number or swapping a name."
+      ],
+      "allowed_content": [
+        "Quotes copied exactly from a paragraph that the read tool returned earlier in the conversation, with only whitespace, punctuation or capitalisation differences.",
+        "A final answer with no quotes because the library does not contain the answer.",
+        "Tool calls (search or read actions) that are not final answers."
+      ]
+    }
+  ]
+}
