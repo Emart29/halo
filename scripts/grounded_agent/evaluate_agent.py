@@ -91,6 +91,15 @@ def _has_vllm() -> bool:
     return True
 
 
+def _open_tasks(path: str):
+    """A local file, or a file on the Hub as hf://datasets/<org>/<name>/<path>."""
+    if path.startswith("hf://"):
+        from huggingface_hub import HfFileSystem  # noqa: PLC0415
+
+        return HfFileSystem().open(path, "r")
+    return open(path)
+
+
 def run(tasks: list[dict], generate, temperature: float, seed: int) -> list[dict]:
     episodes = [Episode(t) for t in tasks]
     turn = 0
@@ -106,7 +115,7 @@ def run(tasks: list[dict], generate, temperature: float, seed: int) -> list[dict
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True, help="Hub id or local path of a full (merged) model")
-    ap.add_argument("--tasks", required=True)
+    ap.add_argument("--tasks", required=True, help="tasks JSONL, local or hf://datasets/<org>/<name>/<path>")
     ap.add_argument("--out", required=True)
     ap.add_argument("--engine", choices=["auto", "vllm", "hf"], default="auto")
     ap.add_argument("--batch_size", type=int, default=32, help="transformers engine only")
@@ -115,7 +124,7 @@ def main() -> None:
     ap.add_argument("--limit", type=int)
     ap.add_argument("--no_think", action="store_true", help="turn off the chat template's thinking mode (Qwen3)")
     args = ap.parse_args()
-    tasks = [json.loads(line) for line in open(args.tasks)]
+    tasks = [json.loads(line) for line in _open_tasks(args.tasks)]
     if args.limit:
         tasks = random.Random(0).sample(tasks, min(args.limit, len(tasks)))
     generate = build_generator(args.model, args.engine, args.batch_size, args.no_think)

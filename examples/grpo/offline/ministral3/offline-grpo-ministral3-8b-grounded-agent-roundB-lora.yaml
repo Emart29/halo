@@ -1,17 +1,17 @@
-# Offline GRPO with LoRA, stage 2 round B: Ministral 3 8B as a research agent (search / read / answer over a
-# 24-paragraph library, quotes only from paragraphs it read). Starts from the round-A agent (base + stage-1 round-2 +
-# round-A adapters, merged by the job before training). Rows are step-level groups from scripts/grounded_agent/rollout.py branches: at each decision
-# point of an episode, 6 sampled replies from the same history, each finished greedily and scored with the episode
-# reward. Tool results sit in the prompt, so only the agent's own reply is trained.
+# Offline GRPO with LoRA, stage 2 round B: Ministral 3 8B as a research agent (search, read and answer over a
+# 24-paragraph library, quoting only paragraphs it read). Starts from the round-A agent, published merged.
+# Rows are step-level groups from scripts/grounded_agent/rollout.py branches: at each decision point of an episode,
+# 6 sampled replies from the same history, each finished greedily and scored with the episode reward. Tool results
+# sit in the prompt, so only the agent's own reply is trained.
 # One H200: halo launch grpo/offline <this config>
 
 # --- Model ---
-model_name_or_path: /tmp/roundA-merged      # base + round-2 + round-A adapters, merged by the job (scripts/eval/merge_lora.py)
+model_name_or_path: Emar7/ministral3-8b-grounded-agent-roundA   # base + stage-1 round-2 + round-A adapters, merged
 use_liger_kernel: false               # Liger has no applier for this class
 
 # --- Dataset ---
 dataset:
-- /data/agent/roundB/clean.jsonl
+- Emar7/grounded-agent-roundB-groups            # 2,005 step-level groups with a reward spread
 test_size: 0.03
 
 # --- Offline GRPO ---
@@ -48,7 +48,7 @@ max_prompt_length: 3584              # history with tool results; p95 about 1,40
 max_completion_length: 512
 
 # --- Output ---
-output_dir: /outputs/agent_roundB
+output_dir: outputs/grounded-agent-roundB
 save_strategy: steps
 save_steps: 100
 save_total_limit: 3
