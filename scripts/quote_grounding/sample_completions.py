@@ -21,9 +21,11 @@ from grounding import build_prompt, score_reply  # noqa: E402
 
 
 def chat(url: str, key: str | None, model: str, messages: list[dict], n: int, temperature: float,
-         max_tokens: int, seed: int) -> list[str]:
+         max_tokens: int, seed: int, no_think: bool = False) -> list[str]:
     body = {"model": model, "messages": messages, "n": n, "temperature": temperature, "top_p": 0.95,
-            "max_tokens": max_tokens, "random_seed": seed}
+            "max_tokens": max_tokens, "random_seed" if "mistral.ai" in url else "seed": seed}
+    if no_think:  # Qwen3-style templates: answer directly, without a reasoning block
+        body["chat_template_kwargs"] = {"enable_thinking": False}
     headers = {"Authorization": f"Bearer {key}"} if key else {}
     for attempt in range(6):
         try:
@@ -55,6 +57,7 @@ def main() -> None:
     ap.add_argument("--url", default="https://api.mistral.ai/v1/chat/completions")
     ap.add_argument("--model", default="ministral-8b-2512")
     ap.add_argument("--workers", type=int, default=6)
+    ap.add_argument("--no_think", action="store_true", help="turn off the chat template's thinking mode (Qwen3)")
     args = ap.parse_args()
     key = os.environ.get("MISTRAL_API_KEY") if "mistral.ai" in args.url else None
     items = [json.loads(line) for line in open(args.items)]
@@ -62,7 +65,7 @@ def main() -> None:
     def run(item: dict) -> dict:
         prompt = build_prompt(item["document"], item["question"])
         seed = abs(hash(item["id"])) % (2**31)
-        replies = chat(args.url, key, args.model, prompt, args.k, args.temperature, args.max_tokens, seed)
+        replies = chat(args.url, key, args.model, prompt, args.k, args.temperature, args.max_tokens, seed, args.no_think)
         scores = [score_reply(r, item) for r in replies]
         return {"id": item["id"], "prompt": prompt,
                 "completions": [[{"role": "assistant", "content": r}] for r in replies],

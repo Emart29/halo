@@ -1,0 +1,67 @@
+# Offline GRPO with LoRA: Qwen3-8B learns to answer from a document with verbatim quotes,
+# and to say NOT_IN_DOCUMENT when the document does not hold the answer.
+# Rows (prompt / completions / rewards) come from scripts/quote_grounding: 8 replies of the base
+# model per item, scored by scripts/quote_grounding/grounding.py:score_reply.
+# One H200: halo launch grpo/offline <this config>
+
+# --- Model ---
+model_name_or_path: Qwen/Qwen3-8B
+use_liger_kernel: false
+
+# --- Dataset ---
+dataset:
+- /data/offline_grpo/qwen_stage1/qwen_k8_clean.jsonl
+test_size: 0.03
+
+# --- Offline GRPO ---
+loss_type: dapo
+advantage_method: quantile_norm
+drop_degenerate_groups: true          # groups where all 8 replies scored the same carry no signal
+kl_beta: 0.02                         # LoRA scores its base with adapters off; keeps general skills close to the base
+initial_min_log_prob: -0.5
+use_chunked_grpo_logprobs: true       # Ministral 3 scales queries by position: the chunked path is required
+
+# --- PEFT ---
+use_peft: true
+lora_r: 32
+lora_alpha: 64
+lora_target_modules: '.*layers\.\d+\.(self_attn\.(q_proj|k_proj|v_proj|o_proj)|mlp\.(gate_proj|up_proj|down_proj))'
+
+# --- Training ---
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+gradient_accumulation_steps: 16
+num_train_epochs: 2.0
+max_steps: 800                        # caps the run at about 1.8 h on one H200
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+learning_rate: 2.0e-05
+weight_decay: 0.0
+lr_scheduler_type: cosine
+warmup_steps: 10
+seed: 42
+
+# --- Sequence lengths ---
+max_prompt_length: 2560
+max_completion_length: 512
+
+# --- Output ---
+output_dir: /outputs/qwen_stage1
+save_strategy: steps
+save_steps: 100
+save_total_limit: 3
+save_only_model: true
+eval_strategy: steps
+eval_steps: 100
+
+# --- Logging ---
+logging_steps: 1
+logging_first_step: true
+report_to: none
+num_eval_examples: 4
+
+# --- Data ---
+dataloader_num_workers: 2
+remove_unused_columns: false
+dataloader_drop_last: true
