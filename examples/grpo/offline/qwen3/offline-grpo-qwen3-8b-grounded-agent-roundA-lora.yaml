@@ -1,0 +1,67 @@
+# Offline GRPO with LoRA, ft-hf entry round A: Qwen3-8B as a research agent (search / read / answer over a
+# 24-paragraph library, quotes only from paragraphs it read). Starts from the base model. Rows are step-level groups from scripts/grounded_agent/rollout.py branches: at each decision
+# point of an episode, 6 sampled replies from the same history, each finished greedily and scored with the episode
+# reward. Tool results sit in the prompt, so only the agent's own reply is trained.
+# One H200: halo launch grpo/offline <this config>
+
+# --- Model ---
+model_name_or_path: Qwen/Qwen3-8B
+use_liger_kernel: false
+
+# --- Dataset ---
+dataset:
+- /data/agent/qwen_roundA/clean.jsonl
+test_size: 0.03
+
+# --- Offline GRPO ---
+loss_type: dapo
+advantage_method: quantile_norm
+drop_degenerate_groups: true          # groups where all 6 replies scored the same carry no signal
+kl_beta: 0.02                         # LoRA scores the base with adapters off
+initial_min_log_prob: -0.5
+use_chunked_grpo_logprobs: true
+
+# --- PEFT ---
+use_peft: true
+lora_r: 32
+lora_alpha: 64
+lora_target_modules: '.*layers\.\d+\.(self_attn\.(q_proj|k_proj|v_proj|o_proj)|mlp\.(gate_proj|up_proj|down_proj))'
+
+# --- Training ---
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+gradient_accumulation_steps: 16
+num_train_epochs: 1.0
+max_steps: 1100
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+learning_rate: 2.0e-05
+weight_decay: 0.0
+lr_scheduler_type: cosine
+warmup_steps: 10
+seed: 42
+
+# --- Sequence lengths ---
+max_prompt_length: 3584              # history with tool results; p95 about 1,400 tokens
+max_completion_length: 512
+
+# --- Output ---
+output_dir: /outputs/qwen_agent_roundA
+save_strategy: steps
+save_steps: 100
+save_total_limit: 3
+save_only_model: true
+eval_strategy: steps
+eval_steps: 100
+
+# --- Logging ---
+logging_steps: 1
+logging_first_step: true
+report_to: none
+num_eval_examples: 4
+
+# --- Data ---
+dataloader_num_workers: 2
+remove_unused_columns: false
+dataloader_drop_last: true

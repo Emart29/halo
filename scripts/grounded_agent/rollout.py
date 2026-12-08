@@ -33,13 +33,15 @@ MAX_TOKENS = 400
 
 
 class Chat:
-    def __init__(self, url: str, model: str, key: str | None, min_p: float):
-        self.url, self.model, self.min_p = url, model, min_p
+    def __init__(self, url: str, model: str, key: str | None, min_p: float, no_think: bool = False):
+        self.url, self.model, self.min_p, self.no_think = url, model, min_p, no_think
         self.headers = {"Authorization": f"Bearer {key}"} if key else {}
 
     def __call__(self, messages: list[dict], n: int = 1, temperature: float = 0.0, seed: int = 0) -> list[str]:
         body = {"model": self.model, "messages": messages, "n": n, "temperature": temperature,
                 "max_tokens": MAX_TOKENS, "random_seed" if "mistral.ai" in self.url else "seed": seed}
+        if self.no_think:  # Qwen3-style templates: answer directly, without a reasoning block
+            body["chat_template_kwargs"] = {"enable_thinking": False}
         if temperature > 0:
             body["top_p"] = 0.95
             if "mistral.ai" not in self.url:  # vLLM: drop the near-zero tail that turns long sampled turns into noise
@@ -130,9 +132,10 @@ def main() -> None:
     ap.add_argument("--model", default="ministral-8b-2512")
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--no_think", action="store_true", help="turn off the chat template's thinking mode (Qwen3)")
     args = ap.parse_args()
     key = os.environ.get("MISTRAL_API_KEY") if "mistral.ai" in args.url else os.environ.get("CHAT_API_KEY")
-    chat = Chat(args.url, args.model, key, args.min_p)
+    chat = Chat(args.url, args.model, key, args.min_p, args.no_think)
     tasks = [json.loads(line) for line in open(args.tasks)]
     if args.limit:
         tasks = random.Random(args.seed).sample(tasks, min(args.limit, len(tasks)))
