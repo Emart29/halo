@@ -23,18 +23,18 @@ schema: 1
 #   optimization    opt-<model>   make Halo train that model faster or with less memory
 #   post-training   ft-<model>    post-train that model with Halo so it gets better at something useful
 # The models: gpt-oss, gemma, mistral, inkling, nemotron, hf, meta.
-track: "ft-mistral"
+track: "ft-hf"
 
 # Best-use tracks this project also enters, one per partner platform you used:
 #   modal, baseten, nebius (Token Factory), openrouter, firecrawl, lovable, white-circle
 # They aren't separate projects. Each is judged on its own.
-partner_tracks: ["white-circle", "openrouter", "firecrawl"]
+partner_tracks: []
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
-title: "Ministral 3 8B as a research agent that quotes only what it read"
+title: "Qwen3-8B as a research agent that quotes only what it read"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: "Three rounds of Halo offline GRPO with LoRA turn Ministral 3 8B into a research agent that searches a 24-paragraph library, opens paragraphs and answers with verbatim quotes, or says the library does not hold the answer. Multi-turn episodes are trained as step-level groups: at each decision point 6 replies are sampled from the same history, each is finished greedily and scored with the episode reward, and only the agent's own reply is trained. On 300 held-out questions the episode reward rises from 0.242 to 1.122 (3 seeds); on 96 questions over fresh web pages it rises from 0.089 to 1.022, and made-up quotes fall from 19.3% to 1.5%."
+description: "Four rounds of Halo offline GRPO with LoRA turn Qwen3-8B (thinking off) into a research agent that searches a 24-paragraph library, opens paragraphs and answers with verbatim quotes, or says the library does not hold the answer. A single-turn round teaches answers with quotes; three agent rounds follow, each on step-level groups sampled from the model the previous round produced: at each decision point 6 replies are sampled from the same history, each is finished greedily and scored with the episode reward, and only the agent's own reply is trained. On 300 held-out questions the episode reward rises from 0.135 to 0.926 (3 seeds); on 96 questions over fresh web pages it rises from 0.160 to 0.738, and made-up quotes fall from 9.9% to 2.5% on the held-out set."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
@@ -54,11 +54,11 @@ base_commit: "2ffbfc15639dc288163214618e17a2e76d63c1fa"
 # With a reference row, this is its `compare.py measure` command at one point, or the trainer's launch line of
 # an rl or weight-sync row (README, "Measuring an optimization").
 run:
-  command: "halo launch grpo/offline examples/grpo/offline/ministral3/offline-grpo-ministral3-8b-grounded-agent-roundB-lora.yaml -n 1 --report_to=none"       # ONE command that reproduces your result
-  config: "examples/grpo/offline/ministral3/offline-grpo-ministral3-8b-grounded-agent-roundB-lora.yaml"        # path of the configuration it uses, if any
+  command: "halo launch grpo/offline examples/grpo/offline/qwen3/offline-grpo-qwen3-8b-grounded-agent-roundC-lora.yaml -n 1 --report_to=none"       # ONE command that reproduces your result
+  config: "examples/grpo/offline/qwen3/offline-grpo-qwen3-8b-grounded-agent-roundC-lora.yaml"        # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
   hardware: "H200"      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
-  minutes: 150     # how long the command takes on that hardware
+  minutes: 140     # how long the command takes on that hardware
 
 # ------------------------------------------------------------------------------------------------------------
 # 3. What you measured                                                                          (every track)
@@ -70,27 +70,28 @@ run:
 result:
   metric: "mean episode reward of the research agent on 300 held-out questions"        # what you measured, for example "tokens per second per GPU" or "task success"
   unit: "reward (higher is better; -1.5 to about 1.5)"
-  baseline: 0.242    # headline number WITHOUT your change (base commit, or the base model)
-  value: 1.122       # the same WITH it
+  baseline: 0.135    # headline number WITHOUT your change (base commit, or the base model)
+  value: 0.926       # the same WITH it
   repeats: 3     # how many times you measured each side. At least 3.
   seed: 1
-  conditions: "evaluate_agent.py with vLLM on 1x H200, temperature 0.3, top_p 0.95, seeds 1, 2 and 3 (mean of 3), at most 8 actions and 400 tokens per turn; base = mistralai/Ministral-3-8B-Instruct-2512-BF16, trained = Emar7/ministral3-8b-grounded-agent"    # anything else that fixes the measurement: batch size, context length, sampling settings
+  conditions: "evaluate_agent.py --no_think with vLLM on 1x H200, temperature 0.3, top_p 0.95, seeds 1, 2 and 3 (mean of 3), at most 8 actions and 400 tokens per turn; base = Qwen/Qwen3-8B, trained = Emar7/qwen3-8b-grounded-agent"    # anything else that fixes the measurement: batch size, context length, sampling settings
   # Every point you measured, slowdowns included, and every point your category requires. A submission that
   # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
   # and 128k.
   points:
-    - {label: "held-out set, episode reward", baseline: 0.242, value: 1.122}
-    - {label: "held-out set, made-up quote rate", baseline: 0.1324, value: 0.0086}
-    - {label: "held-out set, one-step answer F1", baseline: 0.2493, value: 0.7183}
-    - {label: "held-out set, two-step answer F1", baseline: 0.2296, value: 0.5906}
-    - {label: "held-out set, unanswerable questions declined", baseline: 0.3846, value: 0.9589}
-    - {label: "held-out set, answerable questions wrongly declined", baseline: 0.044, value: 0.0227}
-    - {label: "web set (96 questions, 50 Firecrawl pages), episode reward", baseline: 0.0886, value: 1.0224}
-    - {label: "web set, made-up quote rate", baseline: 0.1928, value: 0.0148}
-    - {label: "web set, answerable questions wrongly declined", baseline: 0.0452, value: 0.0741}
-    - {label: "GSM8K, 300 questions, greedy, one run", baseline: 0.8967, value: 0.9133}
-    - {label: "MMLU, 500 questions, greedy, one run", baseline: 0.692, value: 0.656}
+    - {label: "held-out set, episode reward", baseline: 0.1354, value: 0.9258}
+    - {label: "held-out set, made-up quote rate", baseline: 0.0985, value: 0.0247}
+    - {label: "held-out set, one-step answer F1", baseline: 0.1791, value: 0.5632}
+    - {label: "held-out set, two-step answer F1", baseline: 0.2295, value: 0.429}
+    - {label: "held-out set, unanswerable questions declined", baseline: 0.5846, value: 0.9538}
+    - {label: "held-out set, answerable questions wrongly declined", baseline: 0.2837, value: 0.0581}
+    - {label: "web set (96 questions, 50 Firecrawl pages), episode reward", baseline: 0.1596, value: 0.7378}
+    - {label: "web set, made-up quote rate", baseline: 0.1122, value: 0.0381}
+    - {label: "web set, answerable questions wrongly declined", baseline: 0.1646, value: 0.1029}
+    - {label: "full web set (269 questions), episode reward, greedy, one run", baseline: 0.2111, value: 0.8034}
+    - {label: "GSM8K, 300 questions, greedy, one run", baseline: 0.9133, value: 0.9267}
+    - {label: "MMLU, 500 questions, greedy, one run", baseline: 0.714, value: 0.716}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -113,14 +114,14 @@ optimization:
 # 5. Post-training tracks                                                                         (ft-* only)
 # ------------------------------------------------------------------------------------------------------------
 finetune:
-  checkpoint: "Emar7/ministral3-8b-grounded-agent"        # HuggingFace repo with your checkpoint or adapter. Private while you work;
+  checkpoint: "Emar7/qwen3-8b-grounded-agent"        # HuggingFace repo with your checkpoint or adapter. Private while you work;
                         # make it public for your final submission.
-  recipe: "examples/grpo/offline/ministral3/offline-grpo-ministral3-8b-grounded-agent-roundB-lora.yaml"            # path of the Halo config you trained with
-  command: "halo launch grpo/offline examples/grpo/offline/ministral3/offline-grpo-ministral3-8b-grounded-agent-roundB-lora.yaml -n 1 --report_to=none"           # the training command you ran. Its seed goes in result.seed.
+  recipe: "examples/grpo/offline/qwen3/offline-grpo-qwen3-8b-grounded-agent-roundC-lora.yaml"            # path of the Halo config you trained with
+  command: "halo launch grpo/offline examples/grpo/offline/qwen3/offline-grpo-qwen3-8b-grounded-agent-roundC-lora.yaml -n 1 --report_to=none"           # the training command you ran. Its seed goes in result.seed.
   dataset: "Emar7/quote-grounded-qa"           # where your FULL training dataset is, on HuggingFace
   dataset_code: "scripts/grounded_agent/"      # path of the code that generated it
-  generated_with: ["Mistral API: mistral-large-latest", "OpenRouter: google/gemini-3.8-flash", "vLLM on Hugging Face Jobs: mistralai/Ministral-3-8B-Instruct-2512-BF16 and its trained checkpoints"]    # models that generated the data, each as "<service>: <model>"
-  eval_command: "python scripts/grounded_agent/evaluate_agent.py --model MODEL --tasks hf://datasets/Emar7/quote-grounded-qa/agent/tasks_eval.jsonl --temperature 0.3 --seed SEED --out eval.json"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
+  generated_with: ["Mistral API: mistral-large-latest", "OpenRouter: google/gemini-3.8-flash", "vLLM on Hugging Face Jobs: Qwen/Qwen3-8B and its trained checkpoints"]    # models that generated the data, each as "<service>: <model>"
+  eval_command: "python scripts/grounded_agent/evaluate_agent.py --model MODEL --tasks hf://datasets/Emar7/quote-grounded-qa/agent/tasks_eval.jsonl --temperature 0.3 --seed SEED --no_think --out eval.json"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
   eval_data: "Emar7/quote-grounded-qa: agent/tasks_eval.jsonl (300 held-out questions) and agent/tasks_web.jsonl (96 web questions); scripts/grounded_agent/make_tasks.py and web_tasks.py make fresh items"         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
   post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
@@ -131,7 +132,7 @@ finetune:
 # Every platform you list must also be in the "Platforms used" section of your writeup: what ran where, how
 # much, and why. A platform you don't disclose there can't count toward its partner's track.
 partner:
-  used: "White Circle: two grounding policies, created with halo run create-whitecircle-policies, checked every final answer of the base and trained models through halo run score-offline-grpo. OpenRouter: google/gemini-3.8-flash re-checked about 360 unanswerable questions against their full libraries and wrote and checked the 96 web-set questions. Firecrawl: searched and scraped the 50 fresh web pages of the web test set."          # which partner platforms you used, and for what
+  used: ""          # which partner platforms you used, and for what
   url: ""           # where to look at what you built, for example a demo
   video: ""
 
@@ -168,9 +169,9 @@ writeup: ""         # address of your writeup on your HuggingFace Space or on Lo
                     # a "Platforms used" section.
 artifacts: []       # paths with logs, traces or profiles
 agents: [{name: "Claude Code", model: ""}]          # coding agents used: - {name: "Claude Code", model: "..."}
-notes: "Training data and eval tasks come from SQuAD v2 paragraphs (CC BY-SA 4.0), split by a hash of the article title, so no held-out article appears in training. The final model is the base with three LoRA adapters merged in order: Emar7/ministral3-8b-quote-grounded-lora-round2, the round-A adapter (published merged as Emar7/ministral3-8b-grounded-agent-roundA) and Emar7/ministral3-8b-agent-lora-roundB. All training, sampling and evaluation ran as Hugging Face Jobs on H200 GPUs."           # free form: anything else the judges should know
-limitations: "On the web set the trained model wrongly declines 7.4% of answerable questions against 4.5% for the base, and MMLU fell from 0.692 to 0.656 on 500 questions (one greedy run). The web set is small: 96 questions, 15 of them unanswerable. I did not train against instructions planted inside documents. run.command retrains only the last round; the earlier rounds are reproduced from the configs and scripts in the fork."     # free form: where it does not help, what it costs, what you did not test
+notes: "Training data and eval tasks come from SQuAD v2 paragraphs (CC BY-SA 4.0), split by a hash of the article title, so no held-out article appears in training. The final model is Qwen/Qwen3-8B with four LoRA adapters merged in order: Emar7/qwen3-8b-quote-grounded-lora-stage1, Emar7/qwen3-8b-agent-lora-stage1, Emar7/qwen3-8b-agent-lora-roundB and Emar7/qwen3-8b-agent-lora-roundC. Every reply runs with thinking off. All training, sampling and evaluation ran as Hugging Face Jobs on H200 GPUs. The same project also enters ft-mistral with Ministral 3 8B on the branch work."           # free form: anything else the judges should know
+limitations: "On the web set the trained model still wrongly declines 10.3% of answerable questions, and it declines only 53% of unanswerable ones. The web set is small: 96 questions, 15 of them unanswerable. I did not train against instructions planted inside documents, and I did not test with thinking on. run.command retrains only the last round; the earlier rounds are reproduced from the configs and scripts in the fork."     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.
-extra: {model: "mistralai/Ministral-3-8B-Instruct-2512-BF16"}           # for example {model: "openai/gpt-oss-20b", reference_row: "gpt-oss-20b-sft-ep8"}
+extra: {model: "Qwen/Qwen3-8B"}           # for example {model: "openai/gpt-oss-20b", reference_row: "gpt-oss-20b-sft-ep8"}
