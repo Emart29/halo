@@ -167,7 +167,7 @@ writeup: "https://huggingface.co/spaces/Emar7/halo-grounded-agent"         # add
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
 artifacts: []       # paths with logs, traces or profiles
-agents: [{name: "Claude Code", model: ""}]          # coding agents used: - {name: "Claude Code", model: "..."}
+agents: [{name: "Claude Code", model: "claude-opus-5-5"}]          # coding agents used: - {name: "Claude Code", model: "..."}
 notes: "Training data and eval tasks come from SQuAD v2 paragraphs (CC BY-SA 4.0), split by a hash of the article title, so no held-out article appears in training. The final model is the base with three LoRA adapters merged in order: Emar7/ministral3-8b-quote-grounded-lora-round2, the round-A adapter (published merged as Emar7/ministral3-8b-grounded-agent-roundA) and Emar7/ministral3-8b-agent-lora-roundB. All training, sampling and evaluation ran as Hugging Face Jobs on H200 GPUs."           # free form: anything else the judges should know
 limitations: "On the web set the trained model wrongly declines 7.4% of answerable questions against 4.5% for the base, and MMLU fell from 0.692 to 0.656 on 500 questions (one greedy run). The web set is small: 96 questions, 15 of them unanswerable. I did not train against instructions planted inside documents. run.command retrains only the last round; the earlier rounds are reproduced from the configs and scripts in the fork."     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
