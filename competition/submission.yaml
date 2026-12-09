@@ -122,7 +122,7 @@ finetune:
   generated_with: ["Mistral API: mistral-large-latest", "OpenRouter: google/gemini-3.8-flash", "vLLM on Hugging Face Jobs: mistralai/Ministral-3-8B-Instruct-2512-BF16 and its trained checkpoints"]    # models that generated the data, each as "<service>: <model>"
   eval_command: "python scripts/grounded_agent/evaluate_agent.py --model MODEL --tasks hf://datasets/Emar7/quote-grounded-qa/agent/tasks_eval.jsonl --temperature 0.3 --seed SEED --out eval.json"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
   eval_data: "Emar7/quote-grounded-qa: agent/tasks_eval.jsonl (300 held-out questions) and agent/tasks_web.jsonl (96 web questions); scripts/grounded_agent/make_tasks.py and web_tasks.py make fresh items"         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
-  post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
+  post: "https://x.com/1guma_/status/2130605174481666239"              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 
 # ------------------------------------------------------------------------------------------------------------
